@@ -250,8 +250,8 @@ ci_run() {
                 (source / (phase + '.png')).write_bytes(b'fixture frame')
             (source / 'hub.log').write_text('fixture log')
             dest = root / 'artifact'
-            command = ['bash', '-c', 'source "$1"; publish_pairing_frames "$2" "$3"', '--',
-                       str(ROOT / 'scripts/ci/vision_pairing.sh'), str(source), str(dest)]
+            command = ['bash', '-c', 'source "$1"; shift; publish_vision_frames "$@"', '--',
+                       str(ROOT / 'scripts/ci/vision_pairing.sh'), str(source), str(dest), *phases]
             subprocess.run(command, check=True)
             self.assertEqual(sorted(path.stem for path in dest.iterdir()), sorted(phases))
             for phase in phases:
