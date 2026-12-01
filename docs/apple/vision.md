@@ -85,8 +85,8 @@ PATH="$(brew --prefix rustup)/bin:$PATH" PERSONA_VISION_RUNTIME_VERSION=27.2 \
 
 Each appearance starts with a fresh simulator and loopback Hub. The Debug app cold-launches with the
 fixture pairing link and Recently Used grouping. The test opens Main Chat, selects the Agents tab,
-opens the weather-widget session from its list row, and returns through the Persona tab. It checks
-transcript text unique to each chat. In the printed evidence directory, `navigation-Light/` and
+opens the photo-sync session from its list row, and returns through the Persona tab. It checks
+the main transcript and the photo Agent's pending permission card. In the printed evidence directory, `navigation-Light/` and
 `navigation-Dark/` each contain four full simulator framebuffers, the result bundle and its exported
 attachments. The PNGs are named `assistant-main`, `agents-list`, `agent-chat` and `assistant-returned`.
 

@@ -15,7 +15,6 @@ final class NavigationTests: XCTestCase {
     }
 
     @MainActor private func assistantAndAgents(appearance: String) async throws {
-        // Recently Used puts the fixture widget near the top of the normal Agents list.
         let app = try VisionMockHub().launch(appearance: appearance, arguments: ["-dev.grouping", "recent"])
         defer { app.terminate() }
 
@@ -34,26 +33,26 @@ final class NavigationTests: XCTestCase {
         let agents = app.buttons["Agents"].firstMatch
         XCTAssertTrue(agents.wait(for: \.isHittable, toEqual: true, timeout: 10))
         agents.tap()
-        let widget = app.buttons.matching(NSPredicate(format: "identifier == 'agents.row' AND label CONTAINS %@",
-                                                       "给天气 App 加主屏幕小组件")).firstMatch
+        let photo = app.buttons.matching(NSPredicate(format: "identifier IN %@ AND label CONTAINS %@",
+                                                      ["agents.row", "agents.compactRow"], "照片同步脚本支持 HEIC")).firstMatch
         // The Needs You cards can put the first session below the fold in the sidebar.
         let list = app.collectionViews.firstMatch
-        for _ in 0..<4 where !widget.wait(for: \.isHittable, toEqual: true, timeout: 2) {
+        for _ in 0..<4 where !photo.wait(for: \.isHittable, toEqual: true, timeout: 2) {
             XCTAssertTrue(list.waitForExistence(timeout: 10), "Expected the Agents list")
             list.swipeUp()
         }
-        XCTAssertTrue(widget.isHittable, "Expected the weather widget session in Agents")
+        XCTAssertTrue(photo.isHittable, "Expected the photo session in Agents")
         try await capture("agents-list", appearance)
-        widget.tap()
-        let agentReply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "测试全部通过（48 个）")).firstMatch
-        XCTAssertTrue(agentReply.wait(for: \.isHittable, toEqual: true, timeout: 30), "Expected the widget agent's transcript")
+        photo.tap()
+        let agentCard = app.descendants(matching: .any)["chat.card.ix_photos_check"].firstMatch
+        XCTAssertTrue(agentCard.waitForExistence(timeout: 30), "Expected the photo Agent's permission card")
         try await capture("agent-chat", appearance)
 
         let assistant = app.buttons["Persona"].firstMatch
         XCTAssertTrue(assistant.wait(for: \.isHittable, toEqual: true, timeout: 10))
         assistant.tap()
         XCTAssertTrue(mainReply.wait(for: \.isHittable, toEqual: true, timeout: 20), "Return to the same Assistant main chat")
-        XCTAssertFalse(agentReply.exists && agentReply.isHittable)
+        XCTAssertFalse(agentCard.exists && agentCard.isHittable)
         try await capture("assistant-returned", appearance)
     }
 }
