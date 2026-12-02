@@ -1,5 +1,14 @@
 #!/bin/bash
 
+publish_pairing_frames() {
+  local source_dir="$1" dest_dir="$2" phase
+  mkdir -p "$dest_dir"
+  for phase in pairing paired restart-reconnected cold-reconnected; do
+    [ -s "$source_dir/$phase.png" ] || { echo "Missing pairing framebuffer: $phase" >&2; return 1; }
+    cp "$source_dir/$phase.png" "$dest_dir/$phase.png" || return 1
+  done
+}
+
 vision_pairing_case() (
   set -euo pipefail
   local appearance="$1" mock_pid='' capture_pid='' device_id='' address='' evidence
@@ -46,6 +55,7 @@ vision_pairing_case() (
     "$evidence/tests.xcresult" PairingReconnectTests
   ci_run 'Export pairing screenshots' 120 xcrun xcresulttool export attachments \
     --path "$evidence/tests.xcresult" --output-path "$evidence/attachments"
+  publish_pairing_frames "$evidence" "$DIAGNOSTICS/pairing/$appearance"
 )
 
 vision_pairing() {
