@@ -98,7 +98,7 @@ func ApplyAgentSkills(root string, skills []PluginSkill) (need []string, skipped
 		}
 	}
 	removeUnlisted(store, keepNames, keepInfos)
-	if err := writeGrants(filepath.Join(store, skillGrantsFile), skills); err != nil {
+	if err := writeGrants(store, skills); err != nil {
 		return nil, skipped, err
 	}
 	_ = os.RemoveAll(incoming)

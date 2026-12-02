@@ -54,6 +54,7 @@ func (ps *extensions) extensionSkills(platform string) []ExtensionSkill {
 		return out
 	}
 	taken := map[string]string{}
+	readable := ps.marketsReadable()
 	add := func(s ExtensionSkill) {
 		if by, ok := taken[s.Name]; ok {
 			ps.logf("plugin %s: skill %s: not sent, %s has one with that name", s.Extension, s.Name, by)
@@ -76,10 +77,12 @@ func (ps *extensions) extensionSkills(platform string) []ExtensionSkill {
 		for _, a := range p.Manifest.AssistantParts() { // with the declarative skills (contributes.skills)
 			for _, dir := range a.Skills {
 				root := filepath.Join(p.Dir, filepath.FromSlash(dir))
-				reserved, granted := skillGranted(p, withPrograms[dir], filepath.Base(root), ps.marketSpecOf())
+				reserved, granted := ps.assistantGrant(p, withPrograms[dir], filepath.Base(root), readable)
 				if reserved && !granted {
 					ps.reservedSkillLog(p.Record.ID, filepath.Base(root), "the assistant")
 					continue
+				} else if granted {
+					ps.reservedSkillSent(p.Record.ID, filepath.Base(root), "the assistant")
 				}
 				if s, ok := withPrograms[dir]; ok {
 					// The 8 MB are counted as this platform's computer gets the skill: its own builds only.

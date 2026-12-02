@@ -243,6 +243,9 @@ type extensions struct {
 	programSkills programSkills
 	// agentSkillsState is what each computer took of the skills for its Agents (agent_skills.go).
 	agentSkillsState agentSkillsState
+	// grantsDecided is the last grant decision for each skill of a reserved name the assistant was answered about
+	// (skill_grants.go assistantGrant): "<extension>/<dir>/<name>" → bool.
+	grantsDecided sync.Map
 	// dataMu guards dataState, what the assistant reads now of the extensions' data instructions
 	// (extension_assistant_data.go); nil until first read from the store.
 	dataMu    sync.Mutex

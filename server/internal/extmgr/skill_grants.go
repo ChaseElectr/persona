@@ -1,7 +1,9 @@
 package extmgr
 
 import (
+	"context"
 	"fmt"
+	"sync"
 
 	"github.com/nwverse/persona/server/internal/assistantskills"
 	"github.com/nwverse/persona/server/internal/extension"
@@ -33,15 +35,56 @@ func skillGranted(p *extension.Extension, s extension.SkillItem, name string, sp
 	return true, officialPackage(p.Record, specOf)
 }
 
-// marketSpecOf is the markets' spec by id as skillGranted asks it: none without a manager (tests).
-func (ps *extensions) marketSpecOf() func(id string) (string, bool) {
-	if ps == nil || ps.h == nil {
-		return func(string) (string, bool) { return "", false }
+// assistantGrant is skillGranted for the assistant's skills (plugins.assistant, every message). While the markets
+// cannot be read an official package would count as any other, and the assistant's computer would drop its skill and
+// put the built-in back; so then the decision last made for the skill stands (none yet: not granted, the built-in
+// stays). The markets are read once per answer (readable), and only when a reserved name is asked about.
+func (ps *extensions) assistantGrant(p *extension.Extension, s extension.SkillItem, name string, readable func() bool) (reserved, granted bool) {
+	if _, _, _, ok := assistantskills.SkillGrant(name); !ok {
+		return false, false
 	}
-	return ps.h.marketSpec
+	key := p.Record.ID + "/" + s.Dir + "/" + name
+	if !readable() {
+		was, _ := ps.grantsDecided.Load(key)
+		granted, _ = was.(bool)
+		return true, granted
+	}
+	reserved, granted = skillGranted(p, s, name, ps.h.marketSpec)
+	ps.grantsDecided.Store(key, granted)
+	return reserved, granted
 }
 
-// reservedSkillLog logs once, while it lasts, that a skill of a reserved name was left out.
+// marketsReadable is, once per call of it, whether the manager can read its markets (marketsLoad); true without a
+// market store (no market can name a package then, and none is official).
+func (ps *extensions) marketsReadable() func() bool {
+	var once sync.Once
+	var ok bool
+	return func() bool {
+		once.Do(func() {
+			h := ps.h
+			if h == nil || h.marketsState() == nil || h.marketStore() == nil {
+				ok = h != nil
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), moduleMarketWait)
+			defer cancel()
+			if err := h.marketsLoad(ctx); err != nil {
+				ps.dataLog("grants/markets", fmt.Sprintf("granted skills: the markets cannot be read, the last decisions stand (%v)", err))
+				return
+			}
+			ps.dataLogged.Delete("grants/markets")
+			ok = true
+		})
+		return ok
+	}
+}
+
+// reservedSkillLog logs once, while it lasts, that a skill of a reserved name was left out; reservedSkillSent ends that.
 func (ps *extensions) reservedSkillLog(extensionID, name, where string) {
 	ps.dataLog("grants/"+extensionID+"/"+name+"/"+where, fmt.Sprintf("plugin %s: skill %s: not sent to %s, the name is Persona's built-in skill's and only the official package granted it may take it", extensionID, name, where))
+}
+
+// reservedSkillSent forgets the line reservedSkillLog logged, the skill granted again: losing it again is logged.
+func (ps *extensions) reservedSkillSent(extensionID, name, where string) {
+	ps.dataLogged.Delete("grants/" + extensionID + "/" + name + "/" + where)
 }

@@ -260,6 +260,8 @@ func (ps *extensions) agentSkills(platform string, specOf func(id string) (strin
 			if reserved && !granted {
 				ps.reservedSkillLog(p.Record.ID, name, "Agents")
 				continue
+			} else if granted {
+				ps.reservedSkillSent(p.Record.ID, name, "Agents")
 			}
 			b, ok, err := ps.programSkill(p, s, platform)
 			switch {

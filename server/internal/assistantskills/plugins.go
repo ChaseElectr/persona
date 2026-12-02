@@ -385,7 +385,7 @@ func ApplyPlugins(dir string, skills []PluginSkill) (need []string, err error) {
 		}
 	}
 	removeUnlisted(dir, keepNames, keepInfos)
-	if err := writeGrants(filepath.Join(dir, skillGrantsFile), skills); err != nil {
+	if err := writeGrants(dir, skills); err != nil {
 		return need, err
 	}
 	return need, skipped
@@ -516,7 +516,7 @@ func installPlugins(dir, plugins string, mine []string) error {
 	if (stampErr != nil || stampStat.Mode().IsRegular()) && strings.TrimSpace(string(old)) == line && slices.IndexFunc(want, func(w string) bool {
 		n, _, _ := strings.Cut(w, "=")
 		return !isCopy(filepath.Join(dir, n))
-	}) < 0 {
+	}) < 0 && assistantGrantedCopiesHold(dir, plugins) { // a granted copy changed here is copied in again
 		return nil
 	}
 	for _, entry := range strings.Split(strings.TrimSpace(string(old)), ",") {
