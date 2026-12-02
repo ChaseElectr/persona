@@ -17,7 +17,7 @@ import (
 )
 
 func TestWatchdogControlledRollbackBoundary(t *testing.T) {
-	for _, phase := range []string{"ordinary", "prepared", "may_commit", "unknown"} {
+	for _, phase := range []string{"ordinary", "prepared", "may_commit", "committed", "commit_unknown", "unknown"} {
 		t.Run(phase, func(t *testing.T) {
 			root := t.TempDir()
 			journal := upgrade.InstallStateAt(root)
@@ -37,11 +37,22 @@ func TestWatchdogControlledRollbackBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 				p.ControlledAttempt = id.String()
-				if phase == "may_commit" {
+				switch phase {
+				case "may_commit", "committed", "commit_unknown":
 					if err := journal.MarkMayCommit(id); err != nil {
 						t.Fatal(err)
 					}
-				} else if phase == "unknown" {
+					var err error
+					switch phase {
+					case "committed":
+						err = journal.RecordCommitted(id)
+					case "commit_unknown":
+						err = journal.RecordCommitUnknown(id)
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+				case "unknown":
 					if err := os.WriteFile(filepath.Join(filepath.Dir(journal.DiagnosticPath()), "attempt.json"), []byte(`{"version":999}`), 0600); err != nil {
 						t.Fatal(err)
 					}

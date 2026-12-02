@@ -15,15 +15,22 @@ import (
 )
 
 func TestStartupCompatibilityRefusesBeforeSchemaWrites(t *testing.T) {
+	current := CurrentCompatibility(HubMigrationTrack())
+	next := current
+	generation := int64(BaselineGeneration + 1)
+	next.Read, next.Write = GenerationRange{generation, generation}, GenerationRange{generation, generation}
 	for _, tc := range []struct {
-		name, setup, unchanged string
+		status, setup string
+		policy        CompatibilityPolicy
 	}{
-		{"untracked", `CREATE TABLE legacy_items (id int)`, `SELECT to_regclass('schema_migrations') IS NULL`},
-		{"future generation", `CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text, part text);
-			INSERT INTO schema_migrations VALUES (-2, 'upgrade:split-example', 'upgrade:hub')`,
-			`SELECT pg_typeof(version) = 'integer'::regtype FROM schema_migrations`},
+		{"untracked", `CREATE TABLE legacy_items (id int)`, current},
+		{"too_new", `CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text, part text);
+			INSERT INTO schema_migrations VALUES (-2, 'upgrade:split-example', 'upgrade:hub')`, current},
+		{"too_old", `CREATE TABLE legacy_items (id int);
+			CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text);
+			INSERT INTO schema_migrations VALUES (419, '0419_managers.sql')`, next},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.status, func(t *testing.T) {
 			ctx := t.Context()
 			url := freshDatabase(t)
 			conn, err := pgx.Connect(ctx, url)
@@ -34,16 +41,44 @@ func TestStartupCompatibilityRefusesBeforeSchemaWrites(t *testing.T) {
 			if _, err := conn.Exec(ctx, tc.setup); err != nil {
 				t.Fatal(err)
 			}
-			if d, err := Open(ctx, url, HubSet, WithMigrationCompatibility(CurrentCompatibility(HubMigrationTrack()))); err == nil {
+			before := startupDatabaseSnapshot(t, conn)
+			d, err := Open(ctx, url, HubSet, WithMigrationCompatibility(tc.policy))
+			if err == nil {
 				d.Close()
 				t.Fatal("incompatible Hub opened the database")
 			}
-			var unchanged bool
-			if err := conn.QueryRow(ctx, tc.unchanged).Scan(&unchanged); err != nil || !unchanged {
-				t.Fatalf("startup changed a refused database: unchanged=%t err=%v", unchanged, err)
+			if !errors.Is(err, ErrUnsupportedGeneration) || !strings.Contains(err.Error(), ": "+tc.status+",") {
+				t.Fatalf("Open returned %v, want %s compatibility refusal", err, tc.status)
+			}
+			if after := startupDatabaseSnapshot(t, conn); after != before {
+				t.Fatalf("startup changed a refused database:\n before: %+v\n after: %+v", before, after)
 			}
 		})
 	}
+}
+
+// Snapshot the fixture's schema and every ledger row, including the legacy layout before a part column exists.
+func startupDatabaseSnapshot(t *testing.T, conn *pgx.Conn) (snapshot struct{ schema, ledger string }) {
+	t.Helper()
+	var hasLedger bool
+	if err := conn.QueryRow(t.Context(), `SELECT jsonb_build_object(
+		'relations', (SELECT jsonb_agg(ROW(c.relname, c.relkind) ORDER BY c.relname)
+			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'),
+		'columns', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.table_name, c.ordinal_position)
+			FROM information_schema.columns c WHERE c.table_schema = 'public'),
+		'constraints', (SELECT jsonb_agg(pg_get_constraintdef(c.oid) ORDER BY c.conrelid, c.conname)
+			FROM pg_constraint c WHERE c.connamespace = 'public'::regnamespace),
+		'indexes', (SELECT jsonb_agg(indexdef ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'public')
+	)::text, to_regclass('public.schema_migrations') IS NOT NULL`).Scan(&snapshot.schema, &hasLedger); err != nil {
+		t.Fatal(err)
+	}
+	if hasLedger {
+		if err := conn.QueryRow(t.Context(), `SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY to_jsonb(m))::text, '[]')
+			FROM public.schema_migrations m`).Scan(&snapshot.ledger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return snapshot
 }
 
 func TestReadMigrationLedgerWithReadOnlyRole(t *testing.T) {
