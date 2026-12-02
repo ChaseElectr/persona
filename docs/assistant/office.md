@@ -53,7 +53,9 @@ the Agents Persona starts on every computer; nothing else changes for the user.
 - **Who gets the grant**: only the package of extension `office` installed from the official market and verified with
   the official signing key or a retired one (`officialPackage` in `server/internal/extmgr`). A package under
   `personad extension dev`, a local upload or a private market's package is not granted, and neither is one whose
-  skill lacks the program `office`.
+  skill lacks the program `office`. Before the manager has first read its markets (just after it starts), the
+  package's own record decides alone (installed from a market, the official or a retired signing key), so the
+  assistant does not drop the granted skill and take it back; the Agents' round waits for the markets.
 - **The table is the host's**: which built-in may be taken, by which extension, and which of its programs run without
   asking is one table in `assistantskills` (`builtinRules`, the `grant` field), not something a manifest declares. The
   manager grants only what that table names, and says so with `granted` on the skill it sends (`assistant.prepare`'s
@@ -64,7 +66,10 @@ the Agents Persona starts on every computer; nothing else changes for the user.
   and only while that copy still hashes to the digest granted: `Bash(<skill>/bin/office *)`, the program run directly
   with no shell in between (the built-in's `office.sh` rule goes when the granted skill replaces it). The assistant gets
   the rule for its copy in `.claude/skills`, an Agent for the copy in its plugin version. A changed or moved copy, or
-  one reached through a link, gets no rule and asks like any other command.
+  one reached through a link, gets no rule and asks like any other command; the next sync copies the granted skill in
+  again. A running assistant reads its rules only at start, so when they change (the grant comes, its copy changes or
+  goes) its next message resumes it in a fresh process. An update keeps the granted copy in its place until the new
+  one has arrived.
 - **The name stays reserved**: no other extension's skill, no skill an extension writes into its data directory and
   no skill of the user's takes `persona-office` (names are compared with case and Unicode form folded). The manager
   leaves such a skill out and logs it once; with the grant, the office package's skill replaces a user's skill of the

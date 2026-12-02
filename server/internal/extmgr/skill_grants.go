@@ -35,23 +35,20 @@ func skillGranted(p *extension.Extension, s extension.SkillItem, name string, sp
 	return true, officialPackage(p.Record, specOf)
 }
 
-// assistantGrant is skillGranted for the assistant's skills (plugins.assistant, every message). While the markets
-// cannot be read an official package would count as any other, and the assistant's computer would drop its skill and
-// put the built-in back; so then the decision last made for the skill stands (none yet: not granted, the built-in
-// stays). The markets are read once per answer (readable), and only when a reserved name is asked about.
+// assistantGrant is skillGranted for the assistant's skills (plugins.assistant, every message). The markets can be
+// unreadable only before the manager first reads them (after that they are kept in memory); an official package would
+// then count as any other, and the assistant's computer would drop its granted skill and put the built-in back until
+// the next answer. So while they cannot be read, the package's own record decides alone: installed from a market,
+// verified with the official signing key or a retired one (everything officialPackage asks but the market's address
+// now). The markets are read once per answer (readable), and only when a reserved name is asked about.
 func (ps *extensions) assistantGrant(p *extension.Extension, s extension.SkillItem, name string, readable func() bool) (reserved, granted bool) {
 	if _, _, _, ok := assistantskills.SkillGrant(name); !ok {
 		return false, false
 	}
-	key := p.Record.ID + "/" + s.Dir + "/" + name
 	if !readable() {
-		was, _ := ps.grantsDecided.Load(key)
-		granted, _ = was.(bool)
-		return true, granted
+		return skillGranted(p, s, name, func(string) (string, bool) { return extension.Official.Spec, true })
 	}
-	reserved, granted = skillGranted(p, s, name, ps.h.marketSpec)
-	ps.grantsDecided.Store(key, granted)
-	return reserved, granted
+	return skillGranted(p, s, name, ps.h.marketSpec)
 }
 
 // marketsReadable is, once per call of it, whether the manager can read its markets (marketsLoad); true without a
@@ -69,7 +66,7 @@ func (ps *extensions) marketsReadable() func() bool {
 			ctx, cancel := context.WithTimeout(context.Background(), moduleMarketWait)
 			defer cancel()
 			if err := h.marketsLoad(ctx); err != nil {
-				ps.dataLog("grants/markets", fmt.Sprintf("granted skills: the markets cannot be read, the last decisions stand (%v)", err))
+				ps.dataLog("grants/markets", fmt.Sprintf("granted skills: the markets cannot be read, the packages' records decide (%v)", err))
 				return
 			}
 			ps.dataLogged.Delete("grants/markets")

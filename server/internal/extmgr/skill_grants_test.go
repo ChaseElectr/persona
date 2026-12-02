@@ -320,3 +320,37 @@ func TestSkillGrantMarketsUnreadableKeepsTheGrant(t *testing.T) {
 	}
 	store.failing.Store(false)
 }
+
+// While the markets cannot be read (before the manager first reads them), the package's own record decides the
+// assistant's grant: an official record keeps it, a rollback that cleared the signing key, a package put in from
+// elsewhere under the same id, or extension dev does not.
+func TestSkillGrantUnreadableMarketsTheRecordDecides(t *testing.T) {
+	official := newMarketKey(t).text
+	was := extension.Official
+	extension.Official = extension.OfficialMarket{Spec: "github:example/plugins", SigningKey: official}
+	t.Cleanup(func() { extension.Official = was })
+	ps := &extensions{}
+	skill := extension.SkillItem{ID: "office", Dir: "skills/persona-office",
+		Programs: map[string]extension.Command{"office": {ByPlatform: map[string]string{"linux-amd64": "bin/office-linux-amd64"}}}}
+	good := extension.Record{ID: "office", Source: extension.SourceInstalled, Origin: extension.MarketOrigin("off1", "office"),
+		MarketKey: official, Enabled: true}
+	unreadable := func() bool { return false }
+	if reserved, granted := ps.assistantGrant(&extension.Extension{Record: good}, skill, "persona-office", unreadable); !reserved || !granted {
+		t.Fatalf("the official package keeps its grant: %v %v", reserved, granted)
+	}
+	rolledBack := good
+	rolledBack.MarketKey = ""
+	if _, granted := ps.assistantGrant(&extension.Extension{Record: rolledBack}, skill, "persona-office", unreadable); granted {
+		t.Fatal("a rollback that cleared the key kept the grant")
+	}
+	upload := good
+	upload.Origin, upload.MarketKey = "", ""
+	if _, granted := ps.assistantGrant(&extension.Extension{Record: upload}, skill, "persona-office", unreadable); granted {
+		t.Fatal("an upload under the same id kept the grant")
+	}
+	dev := good
+	dev.Source = extension.SourceDev
+	if _, granted := ps.assistantGrant(&extension.Extension{Record: dev}, skill, "persona-office", unreadable); granted {
+		t.Fatal("extension dev was granted")
+	}
+}
