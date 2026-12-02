@@ -113,11 +113,16 @@ final class PairingReconnectTests: XCTestCase {
     @MainActor private func waitUntil(_ description: String, _ condition: @MainActor () async throws -> Bool) async throws {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(40))
+        var timedOutReads = 0
         repeat {
-            if try await condition() { return }
+            do {
+                if try await condition() { return }
+            } catch let error as URLError where error.code == .timedOut {
+                timedOutReads += 1
+            }
             try await Task.sleep(for: .milliseconds(250))
         } while clock.now < deadline
-        XCTFail("Timed out waiting for \(description)")
+        XCTFail("Timed out waiting for \(description) (\(timedOutReads) timed-out reads)")
     }
 }
 
