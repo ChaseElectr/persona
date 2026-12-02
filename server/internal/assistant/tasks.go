@@ -1464,11 +1464,16 @@ func (s *Service) taskRoutes() {
 			apierr.Write(w, http.StatusNotFound, errNoSuchConversation)
 			return
 		}
+		window, err := s.feedClearWindow(r.Context(), r.PathValue("id"), query.Get("before_clear") == "1")
+		if err != nil {
+			apierr.Write(w, http.StatusServiceUnavailable, err)
+			return
+		}
 		var items []FeedItem
 		var nextCursor string
-		var err error
-		if paginated {
-			items, nextCursor, err = s.pagedFeed(r.Context(), r.PathValue("id"), since, query.Get("cursor"))
+		if paginated || window.at != nil {
+			ctx := context.WithValue(r.Context(), feedClearWindowKey{}, window)
+			items, nextCursor, err = s.pagedFeed(ctx, r.PathValue("id"), since, query.Get("cursor"))
 		} else {
 			items, err = s.feedItems(r.Context(), r.PathValue("id"), since)
 		}
@@ -1549,6 +1554,9 @@ func (s *Service) taskRoutes() {
 		}
 		if pendingIDs != nil {
 			out["pending_plan_ids"] = pendingIDs
+		}
+		if window.at != nil {
+			out["clear_floor_at"] = window.at
 		}
 		if paginated {
 			out["next_cursor"] = nextCursor
