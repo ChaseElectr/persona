@@ -36,6 +36,7 @@ func prepareControlledAttempt(t *testing.T, dir string) (installupgrade.InstallS
 }
 
 func TestHubUpgradeRecoveryBlocksAllUpdateTriggers(t *testing.T) {
+	t.Parallel()
 	h := newTestHub(t)
 	u := h.upd
 	u.dir = filepath.Join(t.TempDir(), "update")
@@ -82,6 +83,7 @@ func TestHubUpgradeRecoveryBlocksAllUpdateTriggers(t *testing.T) {
 }
 
 func TestEdgeControlledRollbackBoundary(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"ordinary", "prepared", "may_commit", "committed", "commit_unknown", "damaged", "unknown"} {
 		t.Run(phase, func(t *testing.T) {
 			root := t.TempDir()

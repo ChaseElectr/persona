@@ -21,6 +21,7 @@ import (
 )
 
 func TestCutoverAllowsOnlyOneCandidateToCommit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("controlled backup space checks require Linux or macOS")
 	}
@@ -130,6 +131,9 @@ func TestTwoDatabaseCutoverFailures(t *testing.T) {
 		{name: "second dump before commit permission", dumpFail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if !tc.dumpFail {
+				t.Parallel()
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			hub, manager := db.HubMigrationTrack(), db.ManagerMigrationTrack()

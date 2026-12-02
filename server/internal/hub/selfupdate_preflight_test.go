@@ -33,6 +33,7 @@ func TestUndeclaredCandidatePreflightDoesNoWork(t *testing.T) {
 }
 
 func TestExplicitClientFloorBlocksInitiatingDeviceAndLeavesControlsReachable(t *testing.T) {
+	t.Parallel()
 	commit := strings.Repeat("a", 40)
 	p := newPublisherWith(t, "v2.0.0", 202611021700, func(m *update.Manifest) {
 		m.MinAppBuild, m.Commit = 20, commit
@@ -89,6 +90,7 @@ func TestExplicitClientFloorBlocksInitiatingDeviceAndLeavesControlsReachable(t *
 }
 
 func TestClientHelloFeedsUpdatePreflightAndCanRenegotiate(t *testing.T) {
+	t.Parallel()
 	p := newPublisherWith(t, "v2.0.0", 202611021700, func(m *update.Manifest) {
 		m.MinClientProtocol = 2
 	})

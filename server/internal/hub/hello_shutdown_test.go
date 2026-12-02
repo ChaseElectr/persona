@@ -117,6 +117,7 @@ func TestHubCleanupDrainsHelloBeforeNodeJoinAndDatabaseClose(t *testing.T) {
 }
 
 func TestControlledShutdownRequiresEventLogHandover(t *testing.T) {
+	t.Parallel()
 	writeFailed := errors.New("event log write failed")
 	for _, tc := range []struct {
 		name string
