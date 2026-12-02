@@ -454,14 +454,24 @@ func TestDirectionClearPreservesSupervisionReport(t *testing.T) {
 	if status, body := clearTestPost(t, s, "lead-chat", ""); status != http.StatusOK {
 		t.Fatalf("clear did not activate: %d %v", status, body)
 	}
-	waitFor(t, "worker report to be delivered and acknowledged", func() bool {
+	waitFor(t, "worker report to reach the new segment", func() bool {
 		s.logicalSweep(ctx)
-		if item := received.Load(); item == nil || !strings.Contains(item.Text, report) {
-			return false
-		}
-		s.drainIfIdle(ctx, "server", "lead-chat")
-		return s.queuedFor("lead-chat") == 0
+		item := received.Load()
+		return item != nil && strings.Contains(item.Text, report)
 	})
+	// A queued send is confirmed only by its transcript item, at the ordinary relay retry interval.
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(relayLookGap + 5*time.Second)
+	defer deadline.Stop()
+	for s.queuedFor("lead-chat") != 0 {
+		select {
+		case <-deadline.C:
+			t.Fatal("supervision did not acknowledge the delivered transcript item")
+		case <-ticker.C:
+			s.drainIfIdle(ctx, "server", "lead-chat")
+		}
+	}
 	calls := devices.callsTo("server", DeviceAssistantSend)
 	if len(calls) != 1 || !strings.Contains(string(calls[0]), `"session_id":"empty-chat"`) {
 		t.Fatalf("report was not delivered exactly once to the new segment: %s", calls)
