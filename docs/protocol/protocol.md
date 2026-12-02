@@ -8133,7 +8133,8 @@ existing items endpoint and continue using the returned page boundaries. Send `i
 `user_inputs=1` when the expanded navigation index is needed. Targeted item and navigation window requests still
 resolve older links through the public conversation. The conversation feed defaults to items created after the clear.
 Its `before_clear=1` mode pages earlier cards using the existing feed cursor. Keep that mode on continuation requests.
-The feed response includes `clear_floor_at` after a clear commits.
+The feed response includes `clear_floor_at` after a clear commits. The views, view actions, and inline card keys in the feed
+snapshot follow the same window. An explicitly addressed card retains its original identity.
 
 ### Cache keepalive fields (#12786)
 

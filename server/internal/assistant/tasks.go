@@ -1533,17 +1533,21 @@ func (s *Service) taskRoutes() {
 		}
 		out := map[string]any{"items": items, "plans": plans, "task_cards": cards}
 		if !skipSnapshot {
-			views, err := s.conversationViews(r.Context(), r.PathValue("id"))
+			ctx := r.Context()
+			if window.at != nil {
+				ctx = db.WithAssistantViewSnapshotWindow(ctx, *window.at, window.before)
+			}
+			views, err := s.conversationViews(ctx, r.PathValue("id"))
 			if err != nil {
 				apierr.Write(w, http.StatusServiceUnavailable, err)
 				return
 			}
-			actions, err := s.conversationViewActions(r.Context(), r.PathValue("id"))
+			actions, err := s.conversationViewActions(ctx, r.PathValue("id"))
 			if err != nil {
 				apierr.Write(w, http.StatusServiceUnavailable, err)
 				return
 			}
-			blocks, err := s.conversationViewBlockKeys(r.Context(), r.PathValue("id"))
+			blocks, err := s.conversationViewBlockKeys(ctx, r.PathValue("id"))
 			if err != nil {
 				apierr.Write(w, http.StatusServiceUnavailable, err)
 				return

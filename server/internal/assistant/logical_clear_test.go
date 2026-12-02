@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -288,9 +289,14 @@ func TestDirectionClearConcurrentRetry(t *testing.T) {
 	var release sync.Once
 	defer release.Do(func() { close(unblock) })
 	clearTestWrapNode(devices, func(previous func(string, json.RawMessage) (any, error), method string, raw json.RawMessage) (any, error) {
-		if method == "assistant.segment.prepare" {
-			close(started)
-			<-unblock
+		if method == "assistant.segment.retire" && !strings.Contains(string(raw), "superseded_at_epoch") {
+			select {
+			case <-started:
+				return nil, errors.New("duplicate retirement")
+			default:
+				close(started)
+				<-unblock
+			}
 		}
 		return previous(method, raw)
 	})
@@ -306,11 +312,11 @@ func TestDirectionClearConcurrentRetry(t *testing.T) {
 	select {
 	case <-started:
 	case out := <-done:
-		t.Fatalf("prepare did not start: %+v", out)
+		t.Fatalf("retirement did not start: %+v", out)
 	case <-time.After(5 * time.Second):
-		t.Fatal("prepare did not start")
+		t.Fatal("retirement did not start")
 	}
-	if status, out := clearTestPost(t, s, "lead-chat", ""); status != http.StatusAccepted || out["phase"] != "preparing" {
+	if status, out := clearTestPost(t, s, "lead-chat", ""); status != http.StatusAccepted || out["phase"] != "prepared" {
 		t.Fatalf("concurrent replay HTTP %d: %v", status, out)
 	}
 	status, body := conversationSwitchTestCall(t, s, http.MethodPost, "/api/v1/assistant/conversations/lead-chat/clear", "", `{"machine_id":"server","operation_id":"competing-clear","expected_epoch":1}`)
@@ -326,6 +332,9 @@ func TestDirectionClearConcurrentRetry(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("activation did not complete")
 	}
+	if calls := devices.callsTo("server", "assistant.segment.retire"); len(calls) != 2 {
+		t.Fatalf("retirement and epoch seal must each run once: %s", calls)
+	}
 	c, err := d.LogicalConversation(t.Context(), "server", "lead-chat")
 	if err != nil || c == nil || c.Epoch != 2 || c.ClearFloorSeq == nil || len(devices.callsTo("server", "assistant.segment.prepare")) != 1 {
 		t.Fatalf("no unique activation: %+v %v", c, err)
@@ -334,7 +343,7 @@ func TestDirectionClearConcurrentRetry(t *testing.T) {
 
 func TestDirectionClearPreservesConversationRelay(t *testing.T) {
 	ctx := t.Context()
-	s, _, devices := clearTestFixture(t, proto.StatusIdle, true)
+	s, d, devices := clearTestFixture(t, proto.StatusIdle, true)
 	var ready atomic.Bool
 	clearTestWrapNode(devices, func(previous func(string, json.RawMessage) (any, error), method string, raw json.RawMessage) (any, error) {
 		switch method {
@@ -356,6 +365,13 @@ func TestDirectionClearPreservesConversationRelay(t *testing.T) {
 	if calls := devices.callsTo("server", DeviceAssistantSend); len(calls) != 0 {
 		t.Fatalf("relay reached the old physical session: %s", calls)
 	}
+	if n := s.queuedFor("lead-chat"); n != 1 {
+		t.Fatalf("relay did not remain pending in the public conversation: queued=%d", n)
+	}
+	pending, err := d.ConversationInputPending(ctx, "server", "lead-chat")
+	if err != nil || pending {
+		t.Fatalf("relay entered the execution queue before activation: %v %v", pending, err)
+	}
 	ready.Store(true)
 	if status, out := clearTestPost(t, s, "lead-chat", ""); status != http.StatusOK {
 		t.Fatalf("clear did not activate: %d %v", status, out)
@@ -368,4 +384,90 @@ func TestDirectionClearPreservesConversationRelay(t *testing.T) {
 		}
 		return len(calls) == 1 && strings.Contains(string(calls[0]), `"session_id":"empty-chat"`) && strings.Contains(string(calls[0]), "Relay during clear")
 	})
+}
+
+func TestDirectionClearPreservesSupervisionReport(t *testing.T) {
+	ctx := t.Context()
+	s, d, devices := clearTestFixture(t, proto.StatusIdle, true)
+	superviseTimed(t, s, superviseTimings{gather: 900 * time.Millisecond})
+	rows, _ := devices.Sessions("server")
+	devices.setSessions("server", append(rows, proto.Session{SessionID: "worker-session", Agent: "claude", Status: proto.StatusIdle}))
+	todo, err := s.createTodo(ctx, "Direction work", "", "lead-chat", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.superviseTodo(ctx, todo.ID, "lead-chat", []string{"Record the result"}, 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.linkTodoAgent(ctx, todo.ID, "server", "worker-session", "Worker", "/example/project", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	const report = "The direction check finished successfully"
+	ready := atomic.Bool{}
+	var received atomic.Pointer[proto.Item]
+	clearTestWrapNode(devices, func(previous func(string, json.RawMessage) (any, error), method string, raw json.RawMessage) (any, error) {
+		switch method {
+		case "assistant.segment.prepare":
+			return nil, rpc.ErrClosed
+		case "assistant.segment.receipt":
+			if ready.Load() {
+				return map[string]any{"session_id": "empty-chat", "prepared": true}, nil
+			}
+		case DeviceAssistantSend, DeviceSessionItems:
+			var p struct {
+				SessionID string `json:"session_id"`
+				Text      string `json:"text"`
+			}
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+			if p.SessionID != "empty-chat" {
+				break
+			}
+			if method == DeviceAssistantSend {
+				received.Store(&proto.Item{ID: "report-check", Seq: 1, Role: "user", Kind: proto.KindText, Text: p.Text, TS: time.Now()})
+				return map[string]any{"session_id": p.SessionID}, nil
+			}
+			if item := received.Load(); item != nil {
+				return map[string]any{"history": "empty", "items": []proto.Item{*item}, "from_seq": 0, "to_seq": 1}, nil
+			}
+		}
+		return previous(method, raw)
+	})
+	if status, body := clearTestPost(t, s, "lead-chat", ""); status != http.StatusAccepted {
+		t.Fatalf("clear did not wait for preparation: %d %v", status, body)
+	}
+	reply := s.mcpCall(ctx, "server", "worker-session", "report_to_supervisor", json.RawMessage(`{"kind":"done","text":"The direction check finished successfully"}`), false)
+	if reply.IsError || len(reply.Content) == 0 || !strings.Contains(reply.Content[0].Text, "Sent to your supervisor") {
+		t.Fatalf("worker report was refused: %+v", reply)
+	}
+	// Drive the ordinary supervision digest while the clear still has no target receipt.
+	s.sendDigest(ctx)
+	if n := s.queuedFor("lead-chat"); n != 1 || len(devices.callsTo("server", DeviceAssistantSend)) != 0 {
+		t.Fatalf("supervision report is not held in the relay queue: queued=%d sends=%s", n, devices.callsTo("server", DeviceAssistantSend))
+	}
+	pending, err := d.ConversationInputPending(ctx, "server", "lead-chat")
+	if err != nil || pending {
+		t.Fatalf("report entered the execution queue before activation: %v %v", pending, err)
+	}
+	ready.Store(true)
+	if status, body := clearTestPost(t, s, "lead-chat", ""); status != http.StatusOK {
+		t.Fatalf("clear did not activate: %d %v", status, body)
+	}
+	waitFor(t, "worker report to be delivered and acknowledged", func() bool {
+		s.logicalSweep(ctx)
+		if item := received.Load(); item == nil || !strings.Contains(item.Text, report) {
+			return false
+		}
+		s.drainIfIdle(ctx, "server", "lead-chat")
+		return s.queuedFor("lead-chat") == 0
+	})
+	calls := devices.callsTo("server", DeviceAssistantSend)
+	if len(calls) != 1 || !strings.Contains(string(calls[0]), `"session_id":"empty-chat"`) {
+		t.Fatalf("report was not delivered exactly once to the new segment: %s", calls)
+	}
+	stored, ok := s.todoNow(todo.ID)
+	if !ok || stored.DoneAt != nil || stored.Supervision == nil || stored.Supervision.Supervisor != "lead-chat" || stored.Origin != "lead-chat" {
+		t.Fatalf("report or clear changed task ownership: %+v", stored)
+	}
 }
