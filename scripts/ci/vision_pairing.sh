@@ -11,11 +11,15 @@ publish_pairing_frames() {
 
 vision_pairing_case() (
   set -euo pipefail
-  local appearance="$1" mock_pid='' capture_pid='' device_id='' address='' evidence
+  appearance="$1" mock_pid='' capture_pid='' device_id='' address=''
   evidence="$OUTPUT/pairing-$appearance"
   mkdir "$evidence"
-  local name="$SIM_NAME Pairing $appearance"
+  started=$(date +%s)
+  pairing_name="$SIM_NAME Pairing $appearance"
   release_case() {
+    local status=$?
+    trap - EXIT
+    set +e
     if [ -n "$capture_pid" ]; then
       kill "$capture_pid" 2>/dev/null || true
       wait "$capture_pid" || true
@@ -24,10 +28,15 @@ vision_pairing_case() (
       kill "$mock_pid" 2>/dev/null || true
       wait "$mock_pid" || true
     fi
-    cleanup_device "$device_id" "$name" 1
+    if [ "$status" -ne 0 ]; then
+      python3 "$CI_ROOT/scripts/ci/vision_pairing_failure.py" "$evidence" "$DIAGNOSTICS/pairing-failure/$appearance" \
+        "$device_id" "$started" "$status" || echo "Pairing diagnostic collection incomplete" >&2
+    fi
+    cleanup_device "$device_id" "$pairing_name" 1
+    exit "$status"
   }
   trap release_case EXIT
-  ci_run "Create $appearance pairing simulator" 120 xcrun simctl create "$name" "$vision_device" "$vision_runtime" > "$evidence/device.log"
+  ci_run "Create $appearance pairing simulator" 120 xcrun simctl create "$pairing_name" "$vision_device" "$vision_runtime" > "$evidence/device.log"
   device_id=$(simulator_udid "$evidence/device.log")
   ci_run 'Boot pairing simulator' 120 xcrun simctl boot "$device_id"
   ci_run 'Wait for pairing simulator' 600 xcrun simctl bootstatus "$device_id" -b

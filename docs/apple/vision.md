@@ -68,6 +68,11 @@ installed 27.2 runtime, add `PERSONA_VISION_RUNTIME_VERSION=27.2`. Each appearan
 and loopback test Hub. The test accepts the link, waits for a new authenticated connection after a Hub
 restart, and cold-launches the app to verify it reuses its saved pairing. The output directory holds
 the light and dark result bundles and exported screenshots in `pairing-Light/` and `pairing-Dark/`.
+On a failed pairing case, look under `pairing-failure/Light/` or `pairing-failure/Dark/` in the
+Vision Pro diagnostics artifact. It retains the available test result bundle, fixture and capture logs,
+and completed framebuffers. Before deleting the simulator the lane also collects matching Persona
+crash reports and the last five minutes of its Persona unified log. `collection.json` records the
+test exit code and any missing or partial evidence.
 
 ```bash
 eval "$(python3 scripts/persona_config.py env)"
