@@ -17,14 +17,17 @@ final class PairingReconnectTests: XCTestCase {
 
     @MainActor private func pairAndReconnect(appearance: String) async throws {
         let mock = try MockHub()
-        let initial = try await mock.restartState()
-        XCTAssertEqual(initial.restarts, 0)
-        let initialClients = try await mock.clients()
-        XCTAssertTrue(initialClients.isEmpty, "Each appearance needs its own fresh mock")
-        let validCode = try await mock.status(token: mock.code)
-        XCTAssertEqual(validCode, 200, "The mock must accept the supplied one-time code")
-        let unissued = try await mock.status(token: "jd_mock_1")
-        XCTAssertEqual(unissued, 401, "The mock must enforce one-time pairing and start without device credentials")
+        try await waitUntil("the fresh mock Hub to answer the preflight reads") {
+            let initial = try await mock.restartState()
+            let initialClients = try await mock.clients()
+            let validCode = try await mock.status(token: mock.code)
+            let unissued = try await mock.status(token: "jd_mock_1")
+            XCTAssertEqual(initial.restarts, 0)
+            XCTAssertTrue(initialClients.isEmpty, "Each appearance needs its own fresh mock")
+            XCTAssertEqual(validCode, 200, "The mock must accept the supplied one-time code")
+            XCTAssertEqual(unissued, 401, "The mock must enforce one-time pairing and start without device credentials")
+            return true
+        }
 
         let app = XCUIApplication()
         app.launchArguments = ["-ui.scheme", appearance]
