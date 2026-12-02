@@ -133,13 +133,27 @@ func (s *Service) ownConversations(ctx context.Context, archived bool) ([]proto.
 	if err != nil {
 		return nil, "", conversationsCallError(err)
 	}
+	seen := make(map[[2]string]bool, len(all))
 	var out []proto.Session
-	for _, c := range all {
-		if !c.Assistant || c.IsDeleted() || c.Archived && !archived || s.isGuest(ctx, c.MachineID, c.SessionID) ||
-			s.extensionHidesConversation(ctx, c) {
-			continue
+	add := func(list []proto.Session) {
+		for _, c := range list {
+			if !c.Assistant || c.IsDeleted() || c.Archived && !archived || s.isGuest(ctx, c.MachineID, c.SessionID) ||
+				s.extensionHidesConversation(ctx, c) {
+				continue
+			}
+			key := [2]string{s.canonical(c.MachineID), c.SessionID}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, c)
 		}
-		out = append(out, c)
+	}
+	add(all)
+	if here.MeetingRoomMachineID != "" && !s.sameMachine(here.MeetingRoomMachineID, here.MachineID) {
+		if extra, err := s.sessions(ctx, here.MeetingRoomMachineID); err == nil {
+			add(extra)
+		}
 	}
 	return out, here.Main, nil
 }

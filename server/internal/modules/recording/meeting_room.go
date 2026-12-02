@@ -166,7 +166,7 @@ var errNoRoom = errors.New("not a room meeting")
 // roomStart starts recording id's room, or settles a start a restart left pending: under the session id derived
 // from the recording, written as pending first, so the node makes it once ("Made once"). When to look again.
 func (s *Recordings) roomStart(ctx context.Context, e *kb.Engine, id string, now time.Time) time.Time {
-	machine := s.settings(ctx).MachineID
+	machine := s.roomMachine(ctx)
 	sid := meetingSessionID(id, partRoom)
 	room, ok := s.roomSet(e, id, func(rm *recordingwire.MeetingRoom) {
 		if rm.State == "" || rm.State == recordingwire.RoomNone {

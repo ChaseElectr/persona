@@ -1751,8 +1751,8 @@ Where things are kept, and for how long:
 | Minutes and the speaker list (`meeting.json` `speakers`) | The hub | `minutes_days` (forever by default) |
 | Photos the minutes cite | The hub | With the minutes |
 | Other photos | The hub | With the transcript |
-| The room conversation (lines, inline photos, questions, answers) | The assistant's computer | Deleted at the transcript cut or with the recording |
-| The follow-up conversation | The assistant's computer | Like any conversation (archiving keeps it): it holds a copy of the transcript and the room thread |
+| The room conversation (lines, inline photos, questions, answers) | The meeting room computer (`meeting_room_machine_id`, falling back to the assistant's computer) | Deleted at the transcript cut or with the recording |
+| The follow-up conversation | The meeting room computer (`meeting_room_machine_id`, falling back to the assistant's computer) | Like any conversation (archiving keeps it): it holds a copy of the transcript and the room thread |
 | Just me | The main chat; a receipt (digest and response, no text) in `client_ops` | Like the main chat; the receipt 30 days |
 | Audio on the iPhone | The iPhone | Until `days` or the owner's delete, as today, whatever the hub's state |
 | Audio on the hub | `recordings/<id>/attachments/audio/`, never in knowledge-base, `personad backup`, or development-update backups | Until the minutes from the final transcript are written, or the final pass ends when its minutes fail or it gets none ("Gaps and the final pass"); at most `recording_days` |

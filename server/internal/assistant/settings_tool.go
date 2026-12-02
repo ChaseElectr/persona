@@ -507,6 +507,12 @@ func (s *Service) allOwnSettings() []ownSetting {
 			Value: "off, listener or participant"},
 			get: func(ctx context.Context) (string, error) { return s.meetingAttendanceDefault(ctx), nil },
 			set: s.setMeetingAttendanceDefault},
+		{Setting: Setting{Key: "assistant.meeting_room_machine", Title: i18n.T(i18n.Default, "assistant-settings_tool.title_meeting_room_machine"), Actions: getSet,
+			About: "optional computer where recorded meeting room conversations and post-meeting follow-ups run. Empty string " +
+				"follows the assistant's computer (assistant.machine_id). Applies to meetings started from now on",
+			Value: `a computer id on this manager, or "" to follow the assistant's computer`},
+			get: s.getMeetingRoomMachine,
+			set: s.setMeetingRoomMachine},
 		{Setting: Setting{Key: "assistant.meeting_transcription_default", Title: i18n.T(i18n.Default, "assistant-settings_tool.title_meeting_transcription_default"), Actions: getSet,
 			About: prompts.RenderMeetingTranscriptionSetting(), Value: "device or hub"},
 			get: s.getMeetingTranscriptionDefault, set: s.setMeetingTranscriptionDefault},
@@ -1189,7 +1195,7 @@ var settingTitles = map[string]string{modulesKey: "title_modules", standingAutho
 	supervisionTriageSettingKey:               "title_supervision_triage",
 	"assistant.load_all_tools":                "title_load_all_tools",
 	"assistant.meeting_transcription_default": "title_meeting_transcription_default",
-	"assistant.meeting_attendance_default":    "title_meeting_attendance_default", "assistant.minutes_days": "title_minutes_days",
+	"assistant.meeting_attendance_default":    "title_meeting_attendance_default", "assistant.meeting_room_machine": "title_meeting_room_machine", "assistant.minutes_days": "title_minutes_days",
 	"assistant.kb_topics": "title_kb_topics", "assistant.main_background_folded": "title_main_background_folded",
 	"assistant.fold_routine_relay_replies": "title_fold_routine_relay_replies",
 	"assistant.main_compact_window":        "title_main_compact_window",
@@ -1707,6 +1713,60 @@ func (s *Service) setMeetingAttendanceDefault(ctx context.Context, v json.RawMes
 			}
 			s.settingsChanged(ctx)
 			return fmt.Sprintf("assistant.meeting_attendance_default is %s for meeting recordings started from now on.", role), nil
+		}}, nil
+}
+
+func (s *Service) getMeetingRoomMachine(ctx context.Context) (string, error) {
+	cfg := s.settings(ctx)
+	if cfg.MeetingRoomMachineID == "" {
+		return fmt.Sprintf(`"" (follows assistant computer %q)`, cfg.MachineID), nil
+	}
+	return cfg.MeetingRoomMachineID, nil
+}
+
+func (s *Service) setMeetingRoomMachine(ctx context.Context, v json.RawMessage) (*ownChange, error) {
+	var raw string
+	if strings.TrimSpace(string(v)) != "null" {
+		if err := json.Unmarshal(v, &raw); err != nil {
+			return nil, errors.New(`value must be a computer id string or "" to follow the assistant's computer`)
+		}
+	}
+	machine := strings.TrimSpace(raw)
+	if machine != "" {
+		d, ok := s.device(ctx, machine)
+		if !ok {
+			return nil, fmt.Errorf("unknown computer %q", machine)
+		}
+		machine = d.ID
+	}
+	before := s.settings(ctx).MeetingRoomMachineID
+	if machine == before {
+		return &ownChange{summary: "assistant.meeting_room_machine is unchanged"}, nil
+	}
+	if s.store() == nil {
+		return nil, errors.New("no database on this hub")
+	}
+	label := func(l i18n.Lang, id string) string {
+		if id == "" {
+			return i18n.T(l, "assistant-settings_tool.meeting_room_machine_follow")
+		}
+		if d, ok := s.device(ctx, id); ok && d.Name != "" {
+			return d.Name
+		}
+		return id
+	}
+	return &ownChange{cardText: func(l i18n.Lang) string {
+		return i18n.T(l, "assistant-settings_tool.change_meeting_room_machine", i18n.Args{"before": label(l, before), "after": label(l, machine)})
+	},
+		apply: func(ctx context.Context) (string, error) {
+			if _, err := s.updateSettings(ctx, func(v *Settings) error { v.MeetingRoomMachineID = machine; return nil }); err != nil {
+				return "", err
+			}
+			s.settingsChanged(ctx)
+			if machine == "" {
+				return "assistant.meeting_room_machine cleared: new meeting rooms and follow-ups follow the assistant's computer.", nil
+			}
+			return fmt.Sprintf("assistant.meeting_room_machine is %s for meeting rooms and follow-ups started from now on.", machine), nil
 		}}, nil
 }
 

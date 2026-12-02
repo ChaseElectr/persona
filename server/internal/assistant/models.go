@@ -401,6 +401,9 @@ func (s *Service) modelPurposeDef(ctx context.Context, id string) (ModelPurpose,
 			if p.Kind == "launcher" && p.ID != "agent.new" {
 				p.MachineID = s.settings(ctx).MachineID
 			}
+			if p.ID == purposeMeetingRoom {
+				p.MachineID = s.meetingRoomMachine(ctx)
+			}
 			if p.ID == "inbox.agent" {
 				h := s.hello(ctx)
 				if m := h.Models.InboxAgentMachine; m != "" && slices.Contains(h.Assistant.Machines, m) {

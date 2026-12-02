@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -202,6 +203,9 @@ type Settings struct {
 	// MeetingAttendanceDefault: the role a meeting recording pre-selects on the phone (off, listener, participant;
 	// docs/assistant/meeting-minutes.md "Attending a meeting"); nil is off.
 	MeetingAttendanceDefault *string `json:"meeting_attendance_default,omitempty"`
+	// MeetingRoomMachineID: optional computer where in-meeting room conversations and post-meeting follow-ups run.
+	// Empty follows MachineID (the assistant's computer).
+	MeetingRoomMachineID string `json:"meeting_room_machine_id,omitempty"`
 	// Meeting transcription stays on the device until the user chooses the hub. A nil glossary is empty;
 	// a nil or empty extension reference selects the built-in transcription contribution.
 	MeetingTranscriptionDefault   *string   `json:"meeting_transcription_default,omitempty"`
@@ -857,6 +861,16 @@ func meetingAttendanceOf(v Settings) string {
 	return recordingwire.AttendanceOff
 }
 
+// meetingRoomMachineOf is the computer where meeting rooms and post-meeting follow-ups run: MeetingRoomMachineID
+// when configured, else the assistant's computer (MachineID).
+func meetingRoomMachineOf(v Settings) string {
+	return cmp.Or(strings.TrimSpace(v.MeetingRoomMachineID), v.MachineID)
+}
+
+func (s *Service) meetingRoomMachine(ctx context.Context) string {
+	return meetingRoomMachineOf(s.settings(ctx))
+}
+
 // settingsLastGood is savedSettings, except that a transient read failure serves the settings read last when there
 // are any. A false result means neither a read nor a last good copy is available. Callers whose default would be
 // destructive use it: the recording retention falling back to 14 days for one
@@ -1297,8 +1311,15 @@ func (s *Service) viewWithSettings(ctx context.Context, v Settings, withArchived
 		AutoSupervisionMode:          supervisionModeOf(v),
 		SupervisionTriage:            v.supervisionTriageOn(),
 		NextSuggestions:              v.NextSuggestions != nil && *v.NextSuggestions}
-	if d, ok := s.device(ctx, v.MachineID); ok {
-		out.Cwd = s.spaceCwd(ctx, d, sp)
+	seenConv := make(map[[2]string]bool)
+	appendMachineConversations := func(machineID string, setCwd bool) {
+		d, ok := s.device(ctx, machineID)
+		if !ok {
+			return
+		}
+		if setCwd {
+			out.Cwd = s.spaceCwd(ctx, d, sp)
+		}
 		var list []proto.Session
 		if s.fleetOn() {
 			// Select the headless conversations before copying, decorating or serializing the inventory: coding
@@ -1317,15 +1338,28 @@ func (s *Service) viewWithSettings(ctx context.Context, v Settings, withArchived
 			if !known || rowSpace != sp {
 				continue
 			}
+			key := [2]string{s.canonical(cmp.Or(c.MachineID, d.ID)), c.SessionID}
+			if seenConv[key] {
+				continue
+			}
+			seenConv[key] = true
 			c.Space = rowSpace
 			out.Conversations = append(out.Conversations, c)
 		}
 	}
-	if sp == "" && v.MainMachineID != "" && v.MainMachineID != v.MachineID {
+	appendMachineConversations(v.MachineID, true)
+	if sp == "" && v.MeetingRoomMachineID != "" && !s.sameMachine(v.MeetingRoomMachineID, v.MachineID) {
+		appendMachineConversations(v.MeetingRoomMachineID, false)
+	}
+	if sp == "" && v.MainMachineID != "" && !s.sameMachine(v.MainMachineID, v.MachineID) {
 		if c, ok := s.session(ctx, v.MainMachineID, v.Main); ok && c.Assistant {
-			if rowSpace, known := s.conversationRowSpace(ctx, c); known && rowSpace == "" {
-				c.Space = rowSpace
-				out.Conversations = append(out.Conversations, c)
+			key := [2]string{s.canonical(cmp.Or(c.MachineID, v.MainMachineID)), c.SessionID}
+			if !seenConv[key] {
+				if rowSpace, known := s.conversationRowSpace(ctx, c); known && rowSpace == "" {
+					seenConv[key] = true
+					c.Space = rowSpace
+					out.Conversations = append(out.Conversations, c)
+				}
 			}
 		}
 	}

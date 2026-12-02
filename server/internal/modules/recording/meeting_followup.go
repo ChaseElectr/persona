@@ -146,7 +146,7 @@ func (s *Recordings) followupSend(ctx context.Context, e *kb.Engine, id string, 
 		}
 		return recordingwire.ConvView{MachineID: f.MachineID.String(), SessionID: f.SessionID.String()}, false, nil
 	}
-	machine := s.settings(ctx).MachineID
+	machine := s.roomMachine(ctx)
 	if machine == "" {
 		return recordingwire.ConvView{}, false, s.missingAssistantMachine(ctx)
 	}

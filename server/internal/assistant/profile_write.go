@@ -38,6 +38,7 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		Readonly                   json.RawMessage `json:"readonly_mode"`
 		OrchestrationPolicyRaw     json.RawMessage `json:"orchestration_policy"`
 		MinutesRetention           json.RawMessage `json:"minutes_days"`
+		MeetingRoomMachineRaw      json.RawMessage `json:"meeting_room_machine_id"`
 		TranscriptionMode          json.RawMessage `json:"meeting_transcription_default"`
 		Glossary                   json.RawMessage `json:"meeting_glossary"`
 		TranscriptionExtension     json.RawMessage `json:"meeting_transcription_extension"`
@@ -228,6 +229,26 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 	if m := in.MeetingAttendanceDefault; m != nil && !slices.Contains(meetingRoles, *m) {
 		apierr.Write(w, http.StatusBadRequest, i18n.Err("assistant-meeting.bad_default_role"))
 		return
+	}
+	var roomMachine string
+	roomMachineSet := len(in.MeetingRoomMachineRaw) > 0
+	if roomMachineSet {
+		trimmed := bytes.TrimSpace(in.MeetingRoomMachineRaw)
+		if !bytes.Equal(trimmed, []byte("null")) {
+			if err := json.Unmarshal(trimmed, &roomMachine); err != nil {
+				apierr.Write(w, http.StatusBadRequest, err)
+				return
+			}
+			roomMachine = strings.TrimSpace(roomMachine)
+			if roomMachine != "" {
+				d, ok := s.device(ctx, roomMachine)
+				if !ok {
+					apierr.Write(w, http.StatusBadRequest, errors.New("unknown machine"))
+					return
+				}
+				roomMachine = d.ID
+			}
+		}
 	}
 	if g := in.DeliveryGate; g != nil && !slices.Contains(deliveryGates, *g) {
 		apierr.Write(w, http.StatusBadRequest, errors.New("delivery_gate must be off, merged or live"))
@@ -550,6 +571,9 @@ func (s *Service) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.MeetingAttendanceDefault != nil {
 			v.MeetingAttendanceDefault = in.MeetingAttendanceDefault
+		}
+		if roomMachineSet {
+			v.MeetingRoomMachineID = roomMachine
 		}
 		if in.MeetingTranscriptionDefault != nil {
 			v.MeetingTranscriptionDefault = in.MeetingTranscriptionDefault

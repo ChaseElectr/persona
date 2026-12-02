@@ -156,6 +156,9 @@ func (h recordingHost) MainSession(ctx context.Context) (machine, session string
 	set := h.s.settings(ctx)
 	return set.MachineID, set.Main
 }
+func (h recordingHost) MeetingRoomMachine(ctx context.Context) string {
+	return h.s.meetingRoomMachine(ctx)
+}
 func (h recordingHost) MeetingGlossary(ctx context.Context) []string {
 	return meetingGlossaryOf(h.s.settings(ctx))
 }

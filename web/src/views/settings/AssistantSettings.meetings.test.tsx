@@ -10,7 +10,8 @@ vi.mock("../../lib/managers", () => ({
 }));
 vi.mock("../assistant/Persona", () => ({ usePersona: () => ({ name: "Persona" }), PersonaAvatar: () => null }));
 vi.mock("./Skills", () => ({ SkillsGroup: () => null }));
-vi.mock("../../lib/store", () => ({ useStore: () => [], refreshAssistant: vi.fn() }));
+let storeMachines: { id: string; name: string }[] = [];
+vi.mock("../../lib/store", () => ({ useStore: () => storeMachines, refreshAssistant: vi.fn() }));
 vi.mock("../../ui/atoms", async (original) => ({ ...await original<typeof import("../../ui/atoms")>(), toast: vi.fn() }));
 import { initI18n, t } from "../../i18n";
 import { resetManagerChoice, setRosterDefault } from "../../lib/manager-choice";
@@ -21,24 +22,33 @@ import { AssistantSettings } from "./AssistantSettings";
 let root: Root;
 let host: HTMLDivElement;
 let roles: Record<string, string | undefined>;
+let roomMachines: Record<string, string | undefined>;
 let writes: { manager: string; body: Record<string, unknown> }[];
 /** What a PUT answers instead of the stored state, when set. */
 let answer: ((manager: string, body: Record<string, unknown>) => Response) | undefined;
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve(); }); };
 const meeting = () => host.querySelector<HTMLSelectElement>(`select[aria-label="${t("settings-assistantsettings.meeting_attendance")}"]`);
+const roomMachine = () => host.querySelector<HTMLSelectElement>(`select[aria-label="${t("settings-assistantsettings.meeting_room_machine")}"]`);
 async function choose(node: HTMLSelectElement, value: string) {
   await act(async () => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); });
   await flush();
 }
-const state = (manager: string) => ({ manager, notes: "", ...(roles[manager] === undefined ? {} : { meeting_attendance_default: roles[manager] }) });
+const state = (manager: string) => ({
+  manager,
+  machine_id: "hub",
+  notes: "",
+  ...(roles[manager] === undefined ? {} : { meeting_attendance_default: roles[manager] }),
+  ...(roomMachines[manager] ? { meeting_room_machine_id: roomMachines[manager] } : {}),
+});
 beforeEach(async () => {
   await initI18n("en");
   history.replaceState(null, "", "/settings?tab=persona");
   resetManagerChoice(); setRosterDefault("assistant");
   vi.mocked(toast).mockClear();
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
-  roles = { assistant: "off", work: undefined }; writes = []; answer = undefined;
+  storeMachines = [];
+  roles = { assistant: "off", work: undefined }; roomMachines = { assistant: "", work: "" }; writes = []; answer = undefined;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input).split("?")[0];
     const manager = new Headers(init?.headers).get("X-Persona-Manager")!;
@@ -46,8 +56,13 @@ beforeEach(async () => {
       if (init?.method === "PUT") {
         const body = JSON.parse(String(init.body)); writes.push({ manager, body });
         if (answer) return answer(manager, body);
-        if (!["off", "listener", "participant"].includes(body.meeting_attendance_default)) return json({ error: "Unknown role" }, 400);
-        roles[manager] = body.meeting_attendance_default;
+        if ("meeting_attendance_default" in body) {
+          if (!["off", "listener", "participant"].includes(body.meeting_attendance_default)) return json({ error: "Unknown role" }, 400);
+          roles[manager] = body.meeting_attendance_default;
+        }
+        if ("meeting_room_machine_id" in body) {
+          roomMachines[manager] = String(body.meeting_room_machine_id ?? "");
+        }
       }
       return json(state(manager));
     }
@@ -114,4 +129,31 @@ it("cannot write without the manager's identity, and shows an unknown role as it
   expect(meeting()!.value).toBe("observer");
   expect(meeting()!.options[0].disabled).toBe(true);
   expect(writes).toEqual([]);
+});
+
+it("hides the meeting room computer picker on single-computer installs and saves changes when multiple computers exist", async () => {
+  storeMachines = [{ id: "hub", name: "Hub" }];
+  await render();
+  expect(roomMachine()).toBeNull();
+
+  act(() => root.unmount()); host.replaceChildren(); root = createRoot(host);
+  storeMachines = [{ id: "hub", name: "Hub" }, { id: "workstation", name: "Workstation" }];
+  await render();
+  const select = roomMachine()!;
+  expect(select).not.toBeNull();
+  expect(select.value).toBe("");
+  expect([...select.options].map((o) => [o.value, o.textContent])).toEqual([
+    ["", "Follow Persona's computer (Hub)"],
+    ["hub", "Hub"],
+    ["workstation", "Workstation"],
+  ]);
+
+  await choose(select, "workstation");
+  expect(writes).toEqual([{ manager: "assistant", body: { meeting_room_machine_id: "workstation" } }]);
+  expect(roomMachine()!.value).toBe("workstation");
+  expect(toast).not.toHaveBeenCalled();
+
+  await choose(roomMachine()!, "");
+  expect(writes[1]).toEqual({ manager: "assistant", body: { meeting_room_machine_id: "" } });
+  expect(roomMachine()!.value).toBe("");
 });

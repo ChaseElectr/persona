@@ -98,6 +98,7 @@ type Host interface {
 	Owner(ctx context.Context) string
 	WebBase(ctx context.Context) string
 	MainSession(ctx context.Context) (machine, session string)
+	MeetingRoomMachine(ctx context.Context) string
 	MeetingGlossary(ctx context.Context) []string
 
 	KB(ctx context.Context) (*kb.Engine, error)

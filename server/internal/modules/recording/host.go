@@ -38,6 +38,7 @@ type Host interface {
 	Owner(ctx context.Context) string
 	WebBase(ctx context.Context) string
 	MainSession(ctx context.Context) (machine, session string)
+	MeetingRoomMachine(ctx context.Context) string
 	MeetingGlossary(ctx context.Context) []string
 
 	// The knowledge base the manager has open.
@@ -145,6 +146,13 @@ type mainRef struct{ MachineID, Main string }
 func (s *Recordings) settings(ctx context.Context) mainRef {
 	m, sess := s.h.MainSession(ctx)
 	return mainRef{MachineID: m, Main: sess}
+}
+
+func (s *Recordings) roomMachine(ctx context.Context) string {
+	if m := s.h.MeetingRoomMachine(ctx); m != "" {
+		return m
+	}
+	return s.settings(ctx).MachineID
 }
 
 func (s *Recordings) kbGet(ctx context.Context) (*kb.Engine, error) { return s.h.KB(ctx) }

@@ -84,6 +84,8 @@ interface AssistantState extends AgentAutoNamingState {
   /** The role a meeting recording pre-selects (#2981, docs/assistant/meeting-minutes.md "Attendance fields"); only from a hub
    *  that attends meetings. */
   meeting_attendance_default?: string;
+  /** Optional computer where recorded meeting rooms and post-meeting follow-ups run; empty follows `machine_id`. */
+  meeting_room_machine_id?: string;
   /** How many days recordings stay (#3235), in effect; the phone drops its own older ones too. From a hub with
    *  `recording_audio_days` it is that value's old name. */
   recording_days?: number;
@@ -360,6 +362,17 @@ function AssistantSettingsForManager({ manager, owner, bare, revealAnchor }: { m
       const r = await scopedApi<AssistantState>("/assistant", { method: "PUT", json: { meeting_attendance_default: role } });
       if (r.manager !== manager || r.meeting_attendance_default !== role) throw new Error(t("settings-assistantsettings.meeting_attendance_unconfirmed"));
       setInfo((i) => i ? { ...i, meeting_attendance_default: r.meeting_attendance_default } : i);
+    } catch (e) {
+      toast(t("settings-assistantsettings.save_failed", { error: errorText(e) }), "error");
+    } finally { setMeetingBusy(false); }
+  };
+
+  const setMeetingRoomMachine = async (machineId: string) => {
+    setMeetingBusy(true);
+    try {
+      const r = await scopedApi<AssistantState>("/assistant", { method: "PUT", json: { meeting_room_machine_id: machineId } });
+      if (r.manager !== manager || (r.meeting_room_machine_id ?? "") !== machineId) throw new Error(t("settings-assistantsettings.meeting_room_machine_unconfirmed"));
+      setInfo((i) => i ? { ...i, meeting_room_machine_id: r.meeting_room_machine_id } : i);
     } catch (e) {
       toast(t("settings-assistantsettings.save_failed", { error: errorText(e) }), "error");
     } finally { setMeetingBusy(false); }
@@ -1090,6 +1103,25 @@ function AssistantSettingsForManager({ manager, owner, bare, revealAnchor }: { m
                   {MEETING_ROLES.map((role) => <option key={role} value={role}>{t(`settings-assistantsettings.meeting_attendance_${role}`)}</option>)}
                 </select>
               </Row>
+              {(machines.length > 1 || Boolean(info.meeting_room_machine_id)) && (
+                <Row anchor="meeting-room-machine" label={t("settings-assistantsettings.meeting_room_machine")} hint={t("settings-assistantsettings.meeting_room_machine_hint")} wrapHint stackOnNarrow>
+                  <select aria-label={t("settings-assistantsettings.meeting_room_machine")} value={info.meeting_room_machine_id ?? ""} disabled={info.manager !== manager || meetingBusy}
+                    className="min-w-0 max-w-full rounded-control bg-field px-3 py-2 text-meta text-ink shadow-inset-field pointer-coarse:min-h-11"
+                    onChange={(e) => void setMeetingRoomMachine(e.target.value)}>
+                    <option value="">
+                      {machineName
+                        ? t("settings-assistantsettings.meeting_room_machine_follow_named", { machine: machineName })
+                        : t("settings-assistantsettings.meeting_room_machine_follow")}
+                    </option>
+                    {Boolean(info.meeting_room_machine_id) && !machines.some((m) => m.id === info.meeting_room_machine_id) && (
+                      <option value={info.meeting_room_machine_id} disabled>{info.meeting_room_machine_id}</option>
+                    )}
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                    ))}
+                  </select>
+                </Row>
+              )}
             </Group>
           )}
 

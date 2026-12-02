@@ -38,6 +38,7 @@ import (
 // transcription's choice).
 type Settings struct {
 	MachineID, Main                 string
+	MeetingRoomMachineID            string
 	MeetingGlossary                 *[]string
 	MeetingTranscriptionExtension   *string
 	MeetingTranscriptionInstall     *string
@@ -267,6 +268,14 @@ func (s *Service) MainSession(context.Context) (string, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.set.MachineID, s.set.Main
+}
+func (s *Service) MeetingRoomMachine(context.Context) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.set.MeetingRoomMachineID != "" {
+		return s.set.MeetingRoomMachineID
+	}
+	return s.set.MachineID
 }
 func (s *Service) MeetingGlossary(context.Context) []string {
 	s.mu.Lock()
