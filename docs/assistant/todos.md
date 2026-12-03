@@ -2213,7 +2213,9 @@ Only the main conversation and the ones acting for it (the background supervisor
    legacy completion, Someday, and receipt fields in the same transaction as the canonical values and supervision
    ledger. Older managers and v1 clients read those fields during the rollout. The state store compares each axis
    with its legacy source facts so one legacy edit can supersede the affected axis. Existing rows keep their data.
-   A reviewed or automatically completed row is delivered until its seen receipt covers that completion. A launch
+   A reviewed or automatically completed row is delivered until its seen receipt covers that completion. That is
+   finished work, not an owner decision, so it never waits in Needs you: unseen, it is Just finished for 24 hours
+   after its completion, then Done (the `closed_unseen` row of `spec/fixtures/todo-view/README.md`). A launch
    failure is open with execution state `start_failed`. The v1 failure timestamp remains in the legacy `done_at` field.
 
    Dispatch results carry their run epoch. Saved queue entries, completion judgments and direct-start receipts keep
