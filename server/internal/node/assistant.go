@@ -224,6 +224,9 @@ type assistantProc struct {
 	// (assistant_usage.go); 0: from the start.
 	usageChecked int64
 
+	// Cleared with this process or its context. A successful result can race the write receipt.
+	supervisionDecisions *supervisionDecisionReceipt
+
 	turnError     string // the latest turn failed on the model service, as Codex's app-server said it (#2571)
 	turnErrorKind string // proto.TurnErrorTransient, User or UsageLimit
 
@@ -1911,6 +1914,7 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 			answer = n.assistantContextForCwd(id, cwd, text)
 		}
 		live, commit = n.turnContext(id, answer)
+		text, commit = p.supervisionInput(text, ctx.Value(supervisionDeliveryKey{}) == true && recovery == nil, commit)
 		if len(stoppedBackgroundTasks) > 0 {
 			stoppedNote = prompts.RenderAssistantStoppedTasks(prompts.AssistantStoppedTasks{
 				Tasks:    stoppedBackgroundTasks,
@@ -2533,6 +2537,9 @@ func (n *Node) readAssistant(p *assistantProc, r io.Reader) {
 				if text, kind := claudeTurnFailure(ev.IsError, ev.Result, kinds); text != "" {
 					p.turnError, p.turnErrorKind = text, kind
 				}
+			}
+			if p.supervisionDecisions != nil {
+				p.finishSupervisionInputLocked(!recovering && ev.Subtype == "success" && !ev.IsError && p.turnError == "" && !steerrest.InterruptedResult(ev.Result))
 			}
 			p.lastActive = time.Now()
 			p.partial.Reset()

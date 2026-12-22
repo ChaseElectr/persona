@@ -11,6 +11,7 @@ import (
 
 	"github.com/nwverse/persona/server/internal/compaction"
 	"github.com/nwverse/persona/server/internal/node/mcpcatalog"
+	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/sessionexec/assistant"
 )
 
@@ -86,6 +87,48 @@ func (n *Node) turnContext(id string, c contextAnswer) (block string, commit fun
 	}
 }
 
+// Either receipt can arrive first. A refused write, a cancelled input or a failed
+// turn never establishes a baseline for the next supervision message.
+type supervisionDecisionReceipt struct {
+	written   prompts.SupervisionDecisions
+	completed bool
+}
+
+func (p *assistantProc) finishSupervisionInputLocked(success bool) {
+	if !success {
+		p.supervisionDecisions = nil
+	} else if r := p.supervisionDecisions; r != nil {
+		r.completed = true
+	}
+}
+
+// supervisionInput consumes at most the last settled supervision turn in this process.
+// Compaction or another input detaches the receipt even if commit has not run yet.
+func (p *assistantProc) supervisionInput(text string, supervised bool, commit func()) (string, func()) {
+	p.mu.Lock()
+	seen := p.supervisionDecisions
+	p.supervisionDecisions = nil
+	if !supervised || p.round || p.workingLocked() || p.releaseCompaction {
+		p.mu.Unlock()
+		return text, commit
+	}
+	var previous prompts.SupervisionDecisions
+	if seen != nil && seen.completed && !p.turnInterrupted && p.turnError == "" {
+		previous = seen.written
+	}
+	pending := &supervisionDecisionReceipt{}
+	p.supervisionDecisions = pending
+	p.mu.Unlock()
+
+	text, next := prompts.SupervisionDecisionDelta(text, previous)
+	return text, func() {
+		commit()
+		p.mu.Lock()
+		pending.written = next
+		p.mu.Unlock()
+	}
+}
+
 // contextOlder says whether answer was read by the hub before the snapshot the last message to conversation id carried.
 // Sends to one conversation overlap (each asks for its context before it waits for the conversation's turn), so the
 // answer for the one that goes second can be the one read first: sent as it is, it would bring back what the first
@@ -112,8 +155,14 @@ func (n *Node) contextCompacted(id string) {
 	})
 	n.mu.Lock()
 	delete(n.ctxSent, id)
+	p := n.processes.Session(id)
 	// ctxOpenTodoIndex survives only to compare the next full block's index; it is not context the model still has.
 	n.mu.Unlock()
+	if p != nil {
+		p.mu.Lock()
+		p.supervisionDecisions = nil
+		p.mu.Unlock()
+	}
 	n.forgetFallback(id)     // the refused turns are summarized away: its own model again (#3788)
 	n.clearModelRecovery(id) // the temporary switch ended with the refused turns (#7824)
 }
