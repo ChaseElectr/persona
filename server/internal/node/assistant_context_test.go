@@ -237,12 +237,11 @@ func TestSupervisionDecisionDelivery(t *testing.T) {
 	}
 }
 
-// A successful write alone does not establish a usable context. In particular
-// the caller can lose the result, or the input can be cancelled in the queue.
+// Exercise invalidation through real node lifecycle events.
 func TestSupervisionDecisionNeedsSuccessfulTurn(t *testing.T) {
 	row := prompts.TodoDecision{N: 1, Question: "Release?", Choice: "Wait"}
 	text := supervisionQuestion("task", "card", row)
-	for _, test := range []string{"failed write", "no result", "failed turn", "queued", "compaction during write", "replacement process", "ordinary input"} {
+	for _, test := range []string{"failed turn", "queued", "compaction during write", "replacement process", "ordinary input"} {
 		t.Run(test, func(t *testing.T) {
 			n := codexTestNode(t)
 			p := viewErrorsClaude(t, n, &stdinBuf{})
@@ -252,11 +251,6 @@ func TestSupervisionDecisionNeedsSuccessfulTurn(t *testing.T) {
 			}
 			supervised := true
 			switch test {
-			case "failed write":
-				// No write receipt, even if a result from another input arrives.
-				success()
-			case "no result":
-				commit()
 			case "failed turn":
 				commit()
 				n.readAssistant(p, strings.NewReader(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"request failed"}`+"\n"))

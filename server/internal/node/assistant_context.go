@@ -87,44 +87,20 @@ func (n *Node) turnContext(id string, c contextAnswer) (block string, commit fun
 	}
 }
 
-// Either receipt can arrive first. A refused write, a cancelled input or a failed
-// turn never establishes a baseline for the next supervision message.
-type supervisionDecisionReceipt struct {
-	written   prompts.SupervisionDecisions
-	completed bool
-}
-
-func (p *assistantProc) finishSupervisionInputLocked(success bool) {
-	if !success {
-		p.supervisionDecisions = nil
-	} else if r := p.supervisionDecisions; r != nil {
-		r.completed = true
-	}
-}
-
-// supervisionInput consumes at most the last settled supervision turn in this process.
-// Compaction or another input detaches the receipt even if commit has not run yet.
+// Only a settled, continuing supervisor can reuse its previous decision prefix.
 func (p *assistantProc) supervisionInput(text string, supervised bool, commit func()) (string, func()) {
 	p.mu.Lock()
-	seen := p.supervisionDecisions
-	p.supervisionDecisions = nil
-	if !supervised || p.round || p.workingLocked() || p.releaseCompaction {
-		p.mu.Unlock()
+	previous, written := p.supervisionDecisions.Begin(supervised && !p.round && !p.workingLocked() &&
+		!p.releaseCompaction && !p.turnInterrupted && p.turnError == "")
+	p.mu.Unlock()
+	if written == nil {
 		return text, commit
 	}
-	var previous prompts.SupervisionDecisions
-	if seen != nil && seen.completed && !p.turnInterrupted && p.turnError == "" {
-		previous = seen.written
-	}
-	pending := &supervisionDecisionReceipt{}
-	p.supervisionDecisions = pending
-	p.mu.Unlock()
-
 	text, next := prompts.SupervisionDecisionDelta(text, previous)
 	return text, func() {
 		commit()
 		p.mu.Lock()
-		pending.written = next
+		written(next)
 		p.mu.Unlock()
 	}
 }
@@ -160,7 +136,7 @@ func (n *Node) contextCompacted(id string) {
 	n.mu.Unlock()
 	if p != nil {
 		p.mu.Lock()
-		p.supervisionDecisions = nil
+		p.supervisionDecisions.Reset()
 		p.mu.Unlock()
 	}
 	n.forgetFallback(id)     // the refused turns are summarized away: its own model again (#3788)
@@ -276,57 +252,3 @@ func (n *Node) ackViewErrors(id string, receipts json.RawMessage) {
 		n.logger.Printf("assistant view errors ack: %v", err)
 	}
 }
-
-// Snapshot context-delta rules live in the node-free sessionexec/assistant core
-// (W10-1d3). These root identifiers keep the Node delivery path and the
-// white-box tests that exercise turnContext's per-conversation state unchanged.
-
-type snapshotSection struct {
-	key  string
-	text string
-}
-
-func snapshotSections(text string) []snapshotSection {
-	in := assistant.SnapshotSections(text)
-	out := make([]snapshotSection, len(in))
-	for i, s := range in {
-		out[i] = snapshotSection{key: s.Key, text: s.Text}
-	}
-	return out
-}
-
-func sectionKey(line string) string { return assistant.SectionKey(line) }
-
-func sectionRows(text string) (string, []string) { return assistant.SectionRowsText(text) }
-
-func snapshotRowIDs(key, text string) (head string, rows, ids []string, ok bool) {
-	return assistant.SnapshotRowIDs(key, text)
-}
-
-func inlineItems(text string, id func(string) string) (head string, items map[string]string, ids []string, ok bool) {
-	return assistant.InlineItems(text, id)
-}
-
-func inlineTodo(item string) string { return assistant.InlineTodo(item) }
-
-var inlineIDs = map[string]func(string) string{
-	assistant.OpenTodoIndexKey: inlineTodo,
-}
-
-func contextDelta(seen map[string]string, snapshot string) (string, map[string]string) {
-	return assistant.ContextDelta(seen, snapshot)
-}
-
-const (
-	timeSection                    = assistant.TimeSection
-	knowledgeSection               = assistant.KnowledgeSection
-	chineseTopicsSection           = assistant.ChineseTopicsSection
-	englishTopicsSection           = assistant.EnglishTopicsSection
-	japaneseTopicsSection          = assistant.JapaneseTopicsSection
-	chineseLeaderDecisionsSection  = assistant.ChineseLeaderDecisionsSection
-	englishLeaderDecisionsSection  = assistant.EnglishLeaderDecisionsSection
-	japaneseLeaderDecisionsSection = assistant.JapaneseLeaderDecisionsSection
-	quotaSection                   = assistant.QuotaSection
-	listMark                       = assistant.ListMark
-	topicTrailerID                 = assistant.TopicTrailerID
-)

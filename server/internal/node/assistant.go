@@ -35,6 +35,7 @@ import (
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
 	"github.com/nwverse/persona/server/internal/rpc"
+	"github.com/nwverse/persona/server/internal/sessionexec/assistant"
 	"github.com/nwverse/persona/server/internal/telemetry"
 	"github.com/nwverse/persona/server/internal/transcript"
 )
@@ -225,7 +226,7 @@ type assistantProc struct {
 	usageChecked int64
 
 	// Cleared with this process or its context. A successful result can race the write receipt.
-	supervisionDecisions *supervisionDecisionReceipt
+	supervisionDecisions assistant.SupervisionDelivery
 
 	turnError     string // the latest turn failed on the model service, as Codex's app-server said it (#2571)
 	turnErrorKind string // proto.TurnErrorTransient, User or UsageLimit
@@ -2538,8 +2539,8 @@ func (n *Node) readAssistant(p *assistantProc, r io.Reader) {
 					p.turnError, p.turnErrorKind = text, kind
 				}
 			}
-			if p.supervisionDecisions != nil {
-				p.finishSupervisionInputLocked(!recovering && ev.Subtype == "success" && !ev.IsError && p.turnError == "" && !steerrest.InterruptedResult(ev.Result))
+			if p.supervisionDecisions.Active() {
+				p.supervisionDecisions.Finish(!recovering && ev.Subtype == "success" && !ev.IsError && p.turnError == "" && !steerrest.InterruptedResult(ev.Result))
 			}
 			p.lastActive = time.Now()
 			p.partial.Reset()
