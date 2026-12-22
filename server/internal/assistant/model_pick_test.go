@@ -984,3 +984,57 @@ func TestWarmAfterClearTakesTheCarriedPick(t *testing.T) {
 	}
 	t.Fatal("nothing warmed")
 }
+
+func TestSupervisionRelayWaitsForRecipientQuota(t *testing.T) {
+	s, f := pickFixture(t)
+	f.known["main"] = true
+	if r := putPick(t, s, "main", `{"launcher":"claude","model":"opus"}`); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	reset := time.Now().Add(time.Hour)
+	c := proto.Session{SessionID: "main", Assistant: true, Launcher: "claude", Model: "opus", TurnErrorKind: proto.TurnErrorUsageLimit, TurnError: "Usage limit reached", TurnErrorResetsAt: &reset, UpdatedAt: time.Now()}
+	f.setSessions("server", c)
+	msg := relayMsg{Tool: superviseTool, Text: "new question", OnceID: "question-1"}
+	if err := s.tryDirectRelay(t.Context(), "server", "main", &msg); !errors.Is(err, rpc.ErrNotSent) || f.sent() != 0 || !msg.LookAfter.Equal(reset) || !msg.TriedAt.IsZero() {
+		t.Fatalf("blocked supervision must wait before the node write: err=%v sends=%d", err, f.sent())
+	}
+	g := superviseSignal{Kind: sigDecisionReply, Key: "decision-1", At: time.Now()}
+	if s.queueDigest("main", msg, []superviseSignal{g}, g.At, time.Time{}) {
+		t.Fatal("an unattempted decision needs revalidation")
+	}
+	s.supervise.mu.Lock()
+	pending := s.supervise.pending[g.id()]
+	s.supervise.mu.Unlock()
+	if !signalNotBeforePending(pending, reset.Add(-time.Minute)) {
+		t.Error("the pending decision lost the reset deadline")
+	}
+	if _, err := s.queueRelayDurable("main", msg); err != nil {
+		t.Fatal(err)
+	}
+	head := queuedRelays(s, "main")[0]
+	held, wait, err := s.tryQueuedRelay(t.Context(), "server", "main", &head)
+	if err != nil || wait < 59*time.Minute || !held.LookAfter.Equal(reset) || !held.TriedAt.IsZero() || f.sent() != 0 {
+		t.Fatalf("drain consumed a delivery attempt: wait=%v err=%v sends=%d", wait, err, f.sent())
+	}
+	c.TurnErrorResetsAt = new(time.Now().Add(-time.Minute))
+	f.setSessions("server", c)
+	if _, _, err := s.sendRelay(t.Context(), "server", "main", msg); err != nil || f.sent() != 1 || f.lastSend(t)["once_id"] != msg.OnceID {
+		t.Fatalf("expected one original request after reset: err=%v sends=%d", err, f.sent())
+	}
+}
+
+func TestSupervisionRelayUsesDedicatedModelForOneTurn(t *testing.T) {
+	s, f := pickFixture(t)
+	f.known["main"] = true
+	if r := putPick(t, s, "main", `{"launcher":"claude","model":"opus"}`); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	for _, tc := range []struct{ tool, want string }{{superviseTool, "opus"}, {superviseTool, "haiku"}, {noticeTool, "opus"}} {
+		if tc.want == "haiku" {
+			setModel(t, s, models.PurposeSupervise, ModelBinding{Provider: "launcher.claude", Model: "haiku"})
+		}
+		if _, _, err := s.sendRelay(t.Context(), "server", "main", relayMsg{Tool: tc.tool, Text: "review"}); err != nil || f.lastSend(t)["model"] != tc.want {
+			t.Fatalf("%s should use %s: err=%v got=%v", tc.tool, tc.want, err, f.lastSend(t)["model"])
+		}
+	}
+}

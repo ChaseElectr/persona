@@ -1165,6 +1165,7 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 		execution.Fingerprint = "launcher-default"
 	}
 	execution.IsMain = isMain && guest == nil
+	execution.supervision = resume && ctx.Value(supervisionDeliveryKey{}) == true
 	protected := strictProtectedExecution(execution) || n.recoveryProtected(id)
 	if recovery == nil && id != "" && protected {
 		// Discard a pre-upgrade fallback hold/marker. The manager's current model choice is authoritative,
@@ -1327,7 +1328,7 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 		// do not publish requested_model="" (launcher default) for an explicit model start.
 		n.state.updateOrCreate(id, sessionState{Launcher: launcher, Cwd: fileCwd, Model: execution.Model, ModelFingerprint: execution.Fingerprint, ModelEffort: execution.Effort}, func(v *sessionState) bool {
 			v.Origin, v.OriginKnown = origin, originKnown
-			if origin != "" {
+			if origin != "" && !execution.supervision {
 				v.Launcher = launcher
 				v.Cwd = cmp.Or(cwd, v.Cwd, fileCwd)
 			}
@@ -1571,6 +1572,7 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 		}
 		originChanged := routineChanged || assistantOriginToolPolicy(p.origin) != assistantOriginToolPolicy(origin) ||
 			assistantOriginToolPolicy(p.model.Origin) != assistantOriginToolPolicy(origin)
+		supervisionSwitch := (execution.supervision || p.model.supervision) && (p.launcher != launcher || !sameTurn(p.model, execution))
 		policyChanged := p.model.SupervisionInstructions != execution.SupervisionInstructions
 		sameRoleRevision := policyChanged &&
 			p.model.SupervisionRole != assistantwire.SupervisionRoleNone &&
@@ -1649,7 +1651,7 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 			if proto.IsExternalLauncher(p.launcher) || proto.IsExternalLauncher(launcher) {
 				return "", externalRefusal(ctx, "adapter_busy")
 			}
-			if roleChanged {
+			if roleChanged || supervisionSwitch {
 				// Do not kill active work, or deliver a new role's message on the old system
 				// policy. Manager-generated messages remain queued for an idle retry.
 				return "", p.busyRefusal(ctx, "rpc-errors.assistant_supervision_busy", "rpc-errors.assistant_supervision_background_tasks")
@@ -1754,6 +1756,9 @@ func (n *Node) assistantSend(ctx context.Context, id, cwd, launcher, text string
 	execution.Origin = origin
 	execution.OriginKnown = originKnown || execution.OriginKnown
 	noteEffort := effectiveNoteEffort(effort, execution)
+	if execution.supervision {
+		noteEffort = ""
+	}
 	fresh := p == nil
 	if fresh {
 		if err := preDeliveryErr(); err != nil {
@@ -2750,6 +2755,12 @@ func (n *Node) forgetLostTasks(id string, told []string) {
 func (n *Node) persistAssistantSendMetadata(id, launcher, cwd string, execution modelExecution, fromRecovery, resume, hasInput bool) {
 	n.state.updateOrCreate(id, sessionState{}, func(st *sessionState) bool {
 		cwd := cmp.Or(cwd, st.Cwd)
+		// A supervision turn borrows this process, not the owner's saved model or profile.
+		if execution.supervision && st.Launcher != "" {
+			launcher, execution.ConfigDir, execution.Source = st.Launcher, st.ConfigDir, st.ModelSource
+			execution.Model, execution.Fingerprint, execution.Effort = st.Model, st.ModelFingerprint, st.ModelEffort
+			execution.PersistedModel = true
+		}
 		launcherChanged := st.Launcher != launcher
 		modelChanged := !fromRecovery && (st.Model != execution.Model || st.ModelFingerprint != execution.Fingerprint ||
 			st.ModelEffort != execution.Effort || st.ModelFromRecovery && !execution.PersistedModel)
