@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/nwverse/persona/server/internal/assistantwire"
-	"github.com/nwverse/persona/server/internal/node/hooks/hookwire"
 	"github.com/nwverse/persona/server/internal/i18n"
+	"github.com/nwverse/persona/server/internal/node/hooks/hookwire"
 	"github.com/nwverse/persona/server/internal/nodeclient"
 	"github.com/nwverse/persona/server/internal/readonlycmd"
 )
@@ -27,6 +27,22 @@ func TestReadonlyDecisionScriptedOLReadCorrection(t *testing.T) {
 	}
 	if !strings.Contains(reply.Decision.Reason, "literal-path") || !strings.Contains(reply.Decision.Reason, "command substitution") {
 		t.Fatalf("missing scripted-query correction: %q", reply.Decision.Reason)
+	}
+}
+
+func TestReadonlyDecisionCommandUnprovenDoesNotInvitePermissionPrompt(t *testing.T) {
+	turns := NewTurns(nil)
+	ctx := i18n.With(context.Background(), i18n.En)
+	in := hookwire.Input{SessionID: "sess-cli", ToolName: "Bash", ToolUseID: "u-cli"}
+	verdict := readonlycmd.Verdict{Code: "deny_command_unproven", Subject: "mycorp-cli"}
+	reply, blocked := turns.ReadonlyDecision(ctx, in, verdict, func(context.Context, string, json.RawMessage) {})
+	if !blocked || reply == nil || reply.Decision.Decision != "deny" {
+		t.Fatalf("reply = %+v, blocked = %v; want deny", reply, blocked)
+	}
+	for _, marker := range []string{"AskUserQuestion", "permission-approval question", "report_to_supervisor"} {
+		if !strings.Contains(reply.Decision.Reason, marker) {
+			t.Errorf("denial reason missing %q: %s", marker, reply.Decision.Reason)
+		}
 	}
 }
 

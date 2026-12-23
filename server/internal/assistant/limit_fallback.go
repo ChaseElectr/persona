@@ -147,7 +147,7 @@ func (s *Service) limitFallbackInScope(ctx context.Context, machine, sid string,
 	if !sess.Assistant || sess.PaneID != "" || sess.IsDeleted() || sess.HiddenByDirectory() || spaceOf(sess) != "" || s.isReviewer(machine, sid) {
 		return false
 	}
-	if _, guest, err := s.guestOf(ctx, machine, sid); err != nil || guest {
+	if _, guest, err := s.guestOf(ctx, machine, sid); err != nil || guest || s.isConfirmedVisitor(ctx, machine, sid) {
 		return false
 	}
 	if s.protectedModelConversation(ctx, machine, sid) {
@@ -234,6 +234,9 @@ func (s *Service) limitFallbackStartLauncher(ctx context.Context, machine, purpo
 
 // limitFallbackStart binds the trigger to the failed route before probing any backup.
 func (s *Service) limitFallbackStart(ctx context.Context, machine, sid string, now time.Time, fb convswitch.ConversationSwitchFallback) {
+	if s.isConfirmedVisitor(ctx, machine, sid) {
+		return
+	}
 	st, ok := s.store().(logicalhistory.LogicalSwitchStore)
 	if !ok {
 		return
@@ -365,7 +368,7 @@ func (s *Service) settleLimitFallbacks(ctx context.Context, state *convswitch.Co
 			changed = true
 		}
 	}
-	return state.PruneLimitFallbacks(now) || changed
+	return convswitch.PruneLimitFallbacks(state, now) || changed
 }
 
 // limitFallbackContinueText is the continuation in the owner's language.

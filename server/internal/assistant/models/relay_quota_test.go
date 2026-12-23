@@ -71,3 +71,17 @@ func TestSupervisionInvalidLegacyModelDoesNotUseLauncherDefault(t *testing.T) {
 		t.Fatalf("malformed supervision pick silently chose the launcher default: err=%v params=%v", err, params)
 	}
 }
+
+func TestBackgroundSupervisionRelayUsesInheritedModelAndOwnEffort(t *testing.T) {
+	s, f := profileFixture(t)
+	withRootHostM8(f)
+	setModel(t, s, "assistant", assistantwire.ModelBinding{Provider: "launcher.gw-b", Model: "opus", Effort: "low"})
+	setModel(t, s, PurposeSupervise, assistantwire.ModelBinding{Effort: "high"})
+	params := map[string]any{"session_id": "bg"}
+	if err := s.ApplyRelay(t.Context(), "server", "bg", PurposeSupervise, true, params); err != nil {
+		t.Fatal(err)
+	}
+	if params["launcher"] != "gw-b" || params["model"] != "opus" || params["effort"] != "high" {
+		t.Fatalf("background supervision lost its effective default: %v", params)
+	}
+}

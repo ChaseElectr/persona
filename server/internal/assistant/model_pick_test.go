@@ -712,6 +712,10 @@ func TestRelayedMessagesAndTheSupervisorRunOnTheirModel(t *testing.T) {
 	if p := relay("bg"); p["launcher"] != "claude" || p["model"] != "haiku" || p["follows_setting"] != true {
 		t.Fatalf("relayed to the supervisor on its pick after the restart: %v", p)
 	}
+	setModel(t, s, models.PurposeSupervise, ModelBinding{Effort: "high"})
+	if _, _, err := s.sendRelay(ctx, "server", "bg", relayMsg{Tool: superviseTool, Text: "review"}); err != nil || f.lastSend(t)["model"] != "haiku" {
+		t.Fatalf("an effort-only override displaced the supervisor's own pick: err=%v params=%v", err, f.lastSend(t))
+	}
 }
 
 // A conversation a scheduled task started follows Model configuration › Main chat on every message, also once it is no

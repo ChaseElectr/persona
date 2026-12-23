@@ -721,9 +721,9 @@ describe("Sidebar and AssistantSwitcherMenu runtime placement wiring", () => {
       ],
     }], { includePhase8: true }));
     checkBadge(true);
+    // All Chats draws the sidebar's own row (#38161): the marks hidden on conversation rows are hidden there too
     expect(host.querySelector("[data-execution-machine], [data-origin-mark]")).toBeNull();
-    expect(option().querySelector("[data-execution-machine]")?.textContent).toBe("Studio Mac");
-    expect(option().querySelector("[data-origin-mark]")).not.toBeNull();
+    expect(option().querySelector("[data-execution-machine], [data-origin-mark]")).toBeNull();
     expect(option().querySelector("[data-direction-indicator]")?.className).not.toContain("group-hover");
   });
 
@@ -1693,6 +1693,18 @@ describe("Sidebar and AssistantSwitcherMenu runtime placement wiring", () => {
       ...baseAssistant,
       sidebar_derived_nav: false,
       features: [{ id: "sidebar_derived_nav", stage: "beta", effective: false, source: "override" }],
+    } as never;
+    await act(async () => {
+      root.render(<Sidebar route={{ name: "persona" }} onSearch={() => {}} onNewAgent={() => {}} />);
+      await vi.dynamicImportSettled();
+    });
+    expect(host.querySelectorAll("[data-primary-tab]").length).toBe(0);
+
+    // 3b. Older hub omitting sidebar_derived_nav from features while returning sidebar_derived_nav: false also stays classic single-column.
+    placementsState.assistant = {
+      ...baseAssistant,
+      sidebar_derived_nav: false,
+      features: [],
     } as never;
     await act(async () => {
       root.render(<Sidebar route={{ name: "persona" }} onSearch={() => {}} onNewAgent={() => {}} />);

@@ -158,7 +158,7 @@ func (c *Component) ApplyRelay(ctx context.Context, machine, sid, purpose string
 		def = c.DefaultOf(PurposeSupervise)
 	case kept:
 		err = c.host.SendOnPick(ctx, machine, sid, params, pick, c.host.Lang(ctx))
-	case purpose == PurposeMain:
+	case purpose == PurposeMain || purpose == PurposeSupervise:
 		def = c.DefaultOf(purpose)
 	}
 	if def != nil {
